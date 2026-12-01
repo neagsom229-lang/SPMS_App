@@ -74,3 +74,6 @@ backend/tests/expected-names.proposed.counts.txt
 
 dev-smoke-*.txt
 verify-*.txt
+
+# Local uploads
+backend/uploads/

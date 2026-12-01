@@ -87,6 +87,10 @@ const Profile = () => {
     confirmPassword: ''
   });
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [totpEnabled, setTotpEnabled] = useState(!!user?.totpEnabled);
+  const [totpEnroll, setTotpEnroll] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpLoading, setTotpLoading] = useState(false);
 
   // ===== STATS =====
   const [stats, setStats] = useState({
@@ -376,6 +380,7 @@ const Profile = () => {
       }
 
       loadAvatarFromStorage();
+      try { const me = await apiClient.get('/auth/me'); setTotpEnabled(!!me.data?.user?.totpEnabled); } catch { /* non-critical */ }
       await fetchUserStats();
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -499,6 +504,48 @@ const Profile = () => {
       setLoading(false);
     }
   }, [passwordData, showMessage]);
+
+  // ===== TOTP 2FA =====
+  const startTotpEnroll = useCallback(async () => {
+    setTotpLoading(true);
+    try {
+      const res = await apiClient.post('/auth/totp/enroll');
+      setTotpEnroll(res.data);
+      setTotpCode('');
+    } catch (e) {
+      showMessage(`❌ ${e.response?.data?.error || 'Failed to start authenticator setup'}`, 'error');
+    } finally { setTotpLoading(false); }
+  }, [showMessage]);
+
+  const confirmTotpEnroll = useCallback(async () => {
+    if (!totpCode.trim()) return;
+    setTotpLoading(true);
+    try {
+      await apiClient.post('/auth/totp/verify-enroll', { code: totpCode.trim() });
+      setTotpEnabled(true);
+      setTotpEnroll(null);
+      setTotpCode('');
+      showMessage('✅ Authenticator 2FA enabled', 'success');
+    } catch (e) {
+      showMessage(`❌ ${e.response?.data?.error || 'Invalid authenticator code'}`, 'error');
+    } finally { setTotpLoading(false); }
+  }, [totpCode, showMessage]);
+
+  const disableTotp = useCallback(async () => {
+    const password = window.prompt('Enter your password to disable authenticator 2FA:');
+    if (!password) return;
+    const code = window.prompt('Enter current authenticator code:');
+    if (!code) return;
+    setTotpLoading(true);
+    try {
+      await apiClient.post('/auth/totp/disable', { password, code: code.trim() });
+      setTotpEnabled(false);
+      setTotpEnroll(null);
+      showMessage('✅ Authenticator 2FA disabled', 'success');
+    } catch (e) {
+      showMessage(`❌ ${e.response?.data?.error || 'Failed to disable authenticator 2FA'}`, 'error');
+    } finally { setTotpLoading(false); }
+  }, [showMessage]);
 
   // ===== TOGGLE THEME =====
   const toggleTheme = useCallback(() => {
@@ -1240,6 +1287,49 @@ const Profile = () => {
               </motion.form>
             )}
           </AnimatePresence>
+
+          <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Authenticator App 2FA (TOTP)</h4>
+                <p style={{ margin: '4px 0 0', fontSize: 13, opacity: 0.8 }}>
+                  {totpEnabled ? 'Authenticator 2FA is enabled. No SMS provider required.' : 'Add extra security with Google Authenticator/Authy. No SMS provider required.'}
+                </p>
+              </div>
+              {!totpEnabled ? (
+                <button type="button" onClick={startTotpEnroll} disabled={totpLoading} className="profile-password-toggle-btn">
+                  {totpLoading ? 'Please wait...' : (totpEnroll ? 'Refresh QR' : 'Enable Authenticator')}
+                </button>
+              ) : (
+                <button type="button" onClick={disableTotp} disabled={totpLoading} className="profile-password-toggle-btn">
+                  {totpLoading ? 'Please wait...' : 'Disable Authenticator'}
+                </button>
+              )}
+            </div>
+
+            {totpEnroll && !totpEnabled && (
+              <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+                <p style={{ margin: 0, fontSize: 13, opacity: 0.85 }}>Scan this QR with your authenticator app, then enter the 6-digit code to confirm.</p>
+                {totpEnroll.qrDataUrl && <img src={totpEnroll.qrDataUrl} alt="TOTP QR code" style={{ width: 180, height: 180, background: '#fff', padding: 8, borderRadius: 8 }} />}
+                <div style={{ fontSize: 12, opacity: 0.8, wordBreak: 'break-all' }}>Secret: <code>{totpEnroll.secret}</code></div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="profile-form-input"
+                    style={{ maxWidth: 180 }}
+                  />
+                  <button type="button" onClick={confirmTotpEnroll} disabled={totpLoading || totpCode.length < 6} className="profile-password-toggle-btn">
+                    {totpLoading ? 'Verifying...' : 'Confirm & Enable'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </motion.div>
 

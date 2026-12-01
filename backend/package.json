@@ -36,8 +36,10 @@
     "jsonwebtoken": "^9.0.3",
     "memory-cache": "^0.2.0",
     "morgan": "^1.11.0",
+    "multer": "^2.5.0",
     "pg": "^8.22.0",
     "qrcode": "^1.5.4",
+    "sharp": "^0.35.5",
     "winston": "^3.19.0"
   },
   "devDependencies": {

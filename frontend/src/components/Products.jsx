@@ -46,7 +46,11 @@ const getSalePrice = (p) => Number(getField(p, 'SALEOUT_PRICE', 'saleout_price')
 const getOwnStockField = (p) => Number(getField(p, 'QtyInStock', 'qty_instock', 'QTY_INSTOCK') || 0);
 const getAlert = (p) => Number(getField(p, 'QTY_ALERT', 'qty_alert') || 10);
 const getStatus = (p) => getField(p, 'STATUS', 'status') || 'Active';
-const getImage = (p) => getField(p, 'image_url', 'IMAGE_URL') || '';
+const getImage = (p, preferThumb = false) => {
+  const thumb = getField(p, 'thumbnail_url', 'THUMBNAIL_URL') || '';
+  const full = getField(p, 'image_url', 'IMAGE_URL') || '';
+  return (preferThumb ? (thumb || full) : (full || thumb));
+};
 
 const getProductIcon = (name) => {
   let hash = 0;
@@ -77,13 +81,6 @@ const getStockBadge = (stock, alert) => {
   return { color: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800', icon: CheckCircle };
 };
 
-const readFileAsDataURL = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onloadend = () => resolve(reader.result);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(file);
-});
-
 // ============================================
 // MAIN PRODUCTS COMPONENT
 // ============================================
@@ -111,6 +108,7 @@ const Products = () => {
   const [imagePreview, setImagePreview] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
+  const [productImages, setProductImages] = useState([]); // [{url, thumbnailUrl}]
 
   // ===== FORM DATA =====
   const [formData, setFormData] = useState({
@@ -123,6 +121,7 @@ const Products = () => {
   const headerRef = useRef(null);
   const fileInputRef = useRef(null);
   const imageUrlRef = useRef('');
+  const thumbnailUrlRef = useRef('');
 
   // ===== MOUSE TRACKING =====
   useEffect(() => {
@@ -324,15 +323,23 @@ const Products = () => {
   // FORM / MODAL HELPERS
   // ============================================
   const resetForm = useCallback(() => {
-    setFormData({ NAME_EN: '', NAME_KH: '', BARCODE: '', BRAND: '', CATEGORY_ID: '', BUYIN_PRICE: '', SALEOUT_PRICE: '', QTY_ALERT: '10', QTY_INSTOCK: '0', IMAGE_URL: '' });
+    setFormData({ NAME_EN: '', NAME_KH: '', BARCODE: '', BRAND: '', CATEGORY_ID: '', BUYIN_PRICE: '', SALEOUT_PRICE: '', QTY_ALERT: '10', QTY_INSTOCK: '0', IMAGE_URL: '', THUMBNAIL_URL: '' });
     imageUrlRef.current = '';
+    thumbnailUrlRef.current = '';
+    setProductImages([]);
+    setImagePreview(null);
   }, []);
 
-  const removeImage = useCallback(() => {
-    setImagePreview(null);
-    setUploadProgress(0);
-    imageUrlRef.current = '';
-    setFormData(prev => ({ ...prev, IMAGE_URL: '' }));
+  const removeProductImageAt = useCallback((idx) => {
+    setProductImages(prev => {
+      const next = prev.filter((_, i) => i !== idx);
+      const primary = next[0] || null;
+      imageUrlRef.current = primary?.url || '';
+      thumbnailUrlRef.current = primary?.thumbnailUrl || '';
+      setImagePreview(primary?.url || null);
+      setFormData(fd => ({ ...fd, IMAGE_URL: primary?.url || '', THUMBNAIL_URL: primary?.thumbnailUrl || '' }));
+      return next;
+    });
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
@@ -340,8 +347,7 @@ const Products = () => {
     setShowModal(false);
     setEditingProduct(null);
     resetForm();
-    removeImage();
-  }, [resetForm, removeImage]);
+  }, [resetForm]);
 
   const openAddModal = useCallback(() => {
     setEditingProduct(null);
@@ -351,8 +357,13 @@ const Products = () => {
   }, [resetForm]);
 
   const openEditModal = useCallback((product) => {
+    const rawImgs = Array.isArray(product?.images) ? product.images : [];
+    const imgs = rawImgs.map(img => ({ url: img?.url || img?.image_url || '', thumbnailUrl: img?.thumbnail_url || img?.thumbnailUrl || '' })).filter(i => i.url);
     const imageData = getImage(product);
     const hasValidImage = isValidImage(imageData);
+    const thumbData = getField(product, 'THUMBNAIL_URL', 'thumbnail_url') || '';
+    const finalImgs = imgs.length > 0 ? imgs : (hasValidImage ? [{ url: imageData, thumbnailUrl: thumbData }] : []);
+    const primary = finalImgs[0] || null;
 
     setEditingProduct(product);
     setFormData({
@@ -365,40 +376,73 @@ const Products = () => {
       SALEOUT_PRICE: getField(product, 'SALEOUT_PRICE', 'saleout_price') || '',
       QTY_ALERT: getField(product, 'QTY_ALERT', 'qty_alert') || '10',
       QTY_INSTOCK: '0',
-      IMAGE_URL: hasValidImage ? imageData : '',
+      IMAGE_URL: primary?.url || '',
+      THUMBNAIL_URL: primary?.thumbnailUrl || '',
     });
-    imageUrlRef.current = hasValidImage ? imageData : '';
-    setImagePreview(hasValidImage ? imageData : null);
+    setProductImages(finalImgs);
+    imageUrlRef.current = primary?.url || '';
+    thumbnailUrlRef.current = primary?.thumbnailUrl || '';
+    setImagePreview(primary?.url || null);
     setShowModal(true);
   }, []);
 
   const handleImageSelect = useCallback(async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    if (!file.type.startsWith('image/')) {
-      showMessage('❌ Please select a valid image file', 'error');
+    const remaining = Math.max(0, 10 - productImages.length);
+    const toUpload = files.slice(0, remaining);
+    if (toUpload.length === 0) {
+      showMessage('❌ Maximum 10 images per product', 'error');
       return;
     }
 
-    setIsUploading(true);
-    setUploadProgress(30);
+    for (const file of toUpload) {
+      if (!file.type.startsWith('image/')) { showMessage('❌ Please select valid image files', 'error'); return; }
+      if (file.size > 8 * 1024 * 1024) { showMessage('❌ Each image must be 8MB or smaller', 'error'); return; }
+    }
 
+    setIsUploading(true);
+    setUploadProgress(5);
     try {
-      const base64Image = await readFileAsDataURL(file);
+      const uploaded = [];
+      for (let i = 0; i < toUpload.length; i++) {
+        const fd = new FormData();
+        fd.append('image', toUpload[i]);
+        const res = await apiClient.post('/uploads/product-image', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          onUploadProgress: (evt) => {
+            if (evt.total) {
+              const overall = Math.round(((i + evt.loaded / evt.total) / toUpload.length) * 100);
+              setUploadProgress(Math.max(5, overall));
+            }
+          },
+        });
+        const url = res.data?.url;
+        if (!url) throw new Error('Upload failed');
+        uploaded.push({ url, thumbnailUrl: res.data?.thumbnailUrl || '' });
+      }
+
+      setProductImages(prev => {
+        const next = [...prev, ...uploaded].slice(0, 10);
+        const primary = next[0] || null;
+        imageUrlRef.current = primary?.url || '';
+        thumbnailUrlRef.current = primary?.thumbnailUrl || '';
+        setImagePreview(primary?.url || null);
+        setFormData(fd => ({ ...fd, IMAGE_URL: primary?.url || '', THUMBNAIL_URL: primary?.thumbnailUrl || '' }));
+        return next;
+      });
       setUploadProgress(100);
-      imageUrlRef.current = base64Image;
-      setImagePreview(base64Image);
-      setFormData(prev => ({ ...prev, IMAGE_URL: base64Image }));
-      showMessage('✅ Image selected successfully!', 'success');
+      showMessage(uploaded.length === 1 ? '✅ Image uploaded successfully!' : `✅ ${uploaded.length} images uploaded successfully!`, 'success');
     } catch (err) {
-      console.error('❌ Failed to read image:', err);
-      showMessage('❌ Failed to read image file', 'error');
+      console.error('❌ Failed to upload image:', err);
+      showMessage(err?.response?.data?.error || '❌ Failed to upload image', 'error');
     } finally {
       setIsUploading(false);
       setTimeout(() => setUploadProgress(0), 400);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  }, [showMessage]);
+  }, [showMessage, productImages.length]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -417,7 +461,9 @@ const Products = () => {
     }
 
     const imageUrl = imageUrlRef.current || formData.IMAGE_URL || '';
+    const thumbnailUrl = thumbnailUrlRef.current || formData.THUMBNAIL_URL || '';
 
+    const images = productImages.length > 0 ? productImages : (imageUrl ? [{ url: imageUrl, thumbnailUrl }] : []);
     const payload = {
       NAME_EN: formData.NAME_EN.trim(),
       NAME_KH: formData.NAME_KH?.trim() || '',
@@ -428,7 +474,9 @@ const Products = () => {
       SALEOUT_PRICE: parseFloat(formData.SALEOUT_PRICE) || 0,
       QTY_ALERT: parseInt(formData.QTY_ALERT) || 10,
       QTY_INSTOCK: parseInt(formData.QTY_INSTOCK) || 0,
-      IMAGE_URL: imageUrl,
+      IMAGE_URL: images[0]?.url || '',
+      THUMBNAIL_URL: images[0]?.thumbnailUrl || '',
+      images,
     };
 
     saveMutation.mutate(payload);
@@ -705,7 +753,7 @@ const Products = () => {
             const stockBadge = getStockBadge(stock, alertLevel);
             const isSelected = selectedProducts.includes(id);
             const productIcon = getProductIcon(nameEn);
-            const rawImage = getImage(product);
+            const rawImage = getImage(product, true);
             const imageUrl = isValidImage(rawImage) ? rawImage : '';
 
             return (
@@ -857,7 +905,7 @@ const Products = () => {
                   const isLow = stock <= alertLevel;
                   const stockBadge = getStockBadge(stock, alertLevel);
                   const isSelected = selectedProducts.includes(id);
-                  const rawImage = getImage(product);
+                  const rawImage = getImage(product, true);
                   const imageUrl = isValidImage(rawImage) ? rawImage : '';
 
                   return (
@@ -996,7 +1044,8 @@ const Products = () => {
                 <div className="group">
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5 flex items-center gap-2">
                     <ImageIcon className="w-4 h-4 text-indigo-500" />
-                    Product Image
+                    Product Images
+                    {productImages.length > 0 && <span className="text-xs text-gray-400">({productImages.length}/10)</span>}
                   </label>
 
                   {imagePreview ? (
@@ -1006,9 +1055,10 @@ const Products = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={removeImage}
+                        onClick={() => removeProductImageAt(0)}
                         className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-full hover:bg-red-600 transition-all duration-300 hover:scale-110 shadow-lg"
                         disabled={isUploading}
+                        title="Remove primary image"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1016,15 +1066,35 @@ const Products = () => {
                   ) : (
                     <div className="mb-3 p-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl text-center text-gray-400 dark:text-gray-500">
                       <ImageIcon className="w-12 h-12 mx-auto mb-2 opacity-30" />
-                      <p className="text-sm">No image uploaded</p>
-                      <p className="text-xs">Click &quot;Upload Image&quot; to add one</p>
+                      <p className="text-sm">No images uploaded</p>
+                      <p className="text-xs">Add one or more product images</p>
+                    </div>
+                  )}
+
+                  {productImages.length > 1 && (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {productImages.map((img, idx) => (
+                        <div key={img.url} className={`relative w-16 h-16 rounded-lg overflow-hidden border-2 ${idx === 0 ? 'border-indigo-500' : 'border-gray-200 dark:border-gray-600'}`}>
+                          <img src={img.thumbnailUrl || img.url} alt={`Product image ${idx + 1}`} className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => removeProductImageAt(idx)}
+                            className="absolute -top-1 -right-1 p-0.5 bg-red-500 text-white rounded-full hover:bg-red-600"
+                            disabled={isUploading}
+                            title="Remove image"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                          {idx === 0 && <span className="absolute bottom-0 left-0 right-0 text-[10px] bg-indigo-600/80 text-white text-center">Main</span>}
+                        </div>
+                      ))}
                     </div>
                   )}
 
                   {isUploading && (
                     <div className="mb-3">
                       <div className="flex justify-between text-sm text-gray-600 dark:text-gray-400 mb-1">
-                        <span>Processing image, please wait...</span>
+                        <span>Uploading images...</span>
                         <span>{uploadProgress}%</span>
                       </div>
                       <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
@@ -1038,7 +1108,7 @@ const Products = () => {
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       className="flex-1 px-4 py-2.5 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/10 group flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                      disabled={submitting || isUploading}
+                      disabled={submitting || isUploading || productImages.length >= 10}
                     >
                       {isUploading ? (
                         <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
@@ -1046,30 +1116,21 @@ const Products = () => {
                         <Upload className="w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors" />
                       )}
                       <span className="text-sm text-gray-500 dark:text-gray-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                        {isUploading ? 'Processing...' : imagePreview ? 'Change Image' : 'Upload Image'}
+                        {isUploading ? 'Uploading...' : productImages.length > 0 ? 'Add More Images' : 'Upload Image'}
                       </span>
                     </button>
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept="image/*"
+                      multiple
                       onChange={handleImageSelect}
                       className="hidden"
                       disabled={submitting || isUploading}
                     />
-                    {imagePreview && (
-                      <button
-                        type="button"
-                        onClick={removeImage}
-                        className="px-3 py-2.5 bg-red-50 dark:bg-red-900/20 text-red-500 dark:text-red-400 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/30 transition-all duration-300 hover:scale-105 disabled:opacity-50"
-                        disabled={isUploading}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
                   </div>
                   <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">
-                    Supported: All image formats (JPG, PNG, WEBP, GIF, AVIF, BMP, SVG, etc.)
+                    JPG/PNG/WEBP/GIF, up to 8MB each, max 10 images. First image is the main image.
                   </p>
                 </div>
 
