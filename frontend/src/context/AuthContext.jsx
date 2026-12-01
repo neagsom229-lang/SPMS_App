@@ -140,6 +140,31 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  // ===== PERSIST SESSION (shared by password login, OTP verify, Google sign-in) =====
+  const persistSession = useCallback((token, userData) => {
+    localStorage.setItem('token', token);
+    localStorage.setItem('user', JSON.stringify(userData));
+
+    if (userData.tenant) {
+      localStorage.setItem('tenant', JSON.stringify(userData.tenant));
+      setTenant(userData.tenant);
+    } else {
+      localStorage.setItem('tenant', JSON.stringify({ id: null, isSuperAdmin: true }));
+      setTenant(null);
+    }
+
+    apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+
+    setLoginAttempts(0);
+    localStorage.removeItem('loginAttempts');
+    localStorage.removeItem('loginLockUntil');
+    setIsLocked(false);
+    setLockRemaining(0);
+
+    setUser(userData);
+    setIsSuperAdmin(userData.isSuperAdmin || false);
+  }, []);
+
   // ===== LOGIN =====
   const login = useCallback(async (username, password) => {
     if (isLocked) {
@@ -157,34 +182,18 @@ export const AuthProvider = ({ children }) => {
       });
 
 
-      const { token, user: userData } = response.data;
+      const { token, user: userData, otpRequired, challengeToken, phone, expiresIn, method } = response.data;
+
+      if (otpRequired && challengeToken) {
+        return { success: false, otpRequired: true, challengeToken, phone, expiresIn, method };
+      }
 
       if (!token || !userData) {
         throw new Error('Invalid response from server');
       }
 
-      localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify(userData));
-      
-      if (userData.tenant) {
-        localStorage.setItem('tenant', JSON.stringify(userData.tenant));
-        setTenant(userData.tenant);
-      } else {
-        localStorage.setItem('tenant', JSON.stringify({ id: null, isSuperAdmin: true }));
-        setTenant(null);
-      }
-      
-      apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      
-      setLoginAttempts(0);
-      localStorage.removeItem('loginAttempts');
-      localStorage.removeItem('loginLockUntil');
-      setIsLocked(false);
-      setLockRemaining(0);
-      
-      setUser(userData);
-      setIsSuperAdmin(userData.isSuperAdmin || false);
-      
+      persistSession(token, userData);
+
       toast.success(`👋 Welcome back, ${userData.fullname || userData.username}!`);
       
       return { success: true, user: userData };
@@ -223,7 +232,57 @@ export const AuthProvider = ({ children }) => {
         status: error.response?.status
       };
     }
-  }, [isLocked, loginAttempts, lockRemaining]);
+  }, [isLocked, loginAttempts, lockRemaining, persistSession]);
+
+  // ===== VERIFY LOGIN OTP (2FA) =====
+  const verifyLoginOtp = useCallback(async (challengeToken, otp) => {
+    try {
+      const response = await apiClient.post('/auth/login/verify-otp', { challengeToken, otp }, { timeout: 60000 });
+      const { token, user: userData } = response.data;
+      if (!token || !userData) throw new Error('Invalid response from server');
+
+      persistSession(token, userData);
+      toast.success(`👋 Welcome back, ${userData.fullname || userData.username}!`);
+      return { success: true, user: userData };
+    } catch (error) {
+      const errorMessage = error.response?.data?.error || error.message || 'Verification failed';
+      return { success: false, error: errorMessage };
+    }
+  }, [persistSession]);
+
+  // ===== LOGIN WITH GOOGLE (Google Identity Services ID token) =====
+  const loginWithGoogle = useCallback(async (credential) => {
+    if (isLocked) {
+      toast.error(`⛔ Account locked. Please wait ${Math.ceil(lockRemaining / 60000)} minutes.`);
+      return { success: false, error: 'Account locked' };
+    }
+
+    try {
+      const response = await apiClient.post('/auth/google', { credential }, { timeout: 60000 });
+      const { token, user: userData } = response.data;
+
+      if (!token || !userData) {
+        throw new Error('Invalid response from server');
+      }
+
+      persistSession(token, userData);
+      toast.success(`👋 Welcome back, ${userData.fullname || userData.username}!`);
+      return { success: true, user: userData };
+    } catch (error) {
+      console.error('❌ Google login error:', error);
+      const errorMessage =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        error.message ||
+        'Google sign-in failed';
+      toast.error(`❌ ${errorMessage}`);
+      return {
+        success: false,
+        error: errorMessage,
+        status: error.response?.status,
+      };
+    }
+  }, [isLocked, lockRemaining, persistSession]);
 
   // ===== LOGOUT =====
   const logout = useCallback(() => {
@@ -253,6 +312,8 @@ export const AuthProvider = ({ children }) => {
     setTenant,
     loading,
     login,
+    loginWithGoogle,
+    verifyLoginOtp,
     register,
     logout,
     isSuperAdmin,

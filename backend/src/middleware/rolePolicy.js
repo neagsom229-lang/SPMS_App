@@ -31,7 +31,7 @@ function isKnownWriteRole(user) {
 }
 
 // Public/auth endpoints must stay reachable without a tenant write role.
-const AUTH_WRITE_EXCEPTIONS = /^\/auth\/(login|register-client|logout|profile|change-password)(\/|$)/i;
+const AUTH_WRITE_EXCEPTIONS = /^\/auth\/(login|register-client|logout|profile|change-password|google)(\/|$)/i;
 const PUBLIC_PREFIX = /^\/public(\/|$)/i;
 
 // [methods or 'ANY', regex tested against the path after /api with case-insensitivity flag 'i']

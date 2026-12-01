@@ -14,6 +14,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 const compression = require("compression");
+const path = require("path");
 
 // ============================================
 // IMPORT ROUTES
@@ -33,6 +34,7 @@ const warrantyRoutes = require('./routes/warranties');
 const serviceRoutes = require('./routes/services');
 const publicRoutes = require('./routes/public');
 const reportRoutes = require('./routes/reports');
+const uploadRoutes = require('./routes/uploads');
 
 // ============================================
 // GLOBAL CRASH GUARDS
@@ -154,6 +156,7 @@ console.log("✅ CORS allowed origins:", allowedOrigins);
 app.use("/api", generalLimiter);
 const { registerLimiter } = require("./middleware/rateLimit");
 app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/google", authLimiter);
 app.use("/api/auth/register-client", registerLimiter);
 app.use("/api/auth/change-password", passwordLimiter);
 app.use("/api/reports", apiLimiter);
@@ -231,6 +234,7 @@ app.get("/api/activity-logs", authenticate, async (req, res) => {
 // ============================================
 const rolePolicy = require('./middleware/rolePolicy');
 app.use('/api', rolePolicy);
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 const appMountedRoutes = [];
 const mountRoute = (prefix, router) => {
@@ -265,6 +269,7 @@ mountRoute('/api/warranties', warrantyRoutes);
 mountRoute('/api/services', serviceRoutes);
 mountRoute('/api/public', publicRoutes);
 mountRoute('/api/reports', reportRoutes);
+mountRoute('/api/uploads', uploadRoutes);
 
 app.mountedRoutes = appMountedRoutes;
 app.mountedRoutes.push({ method: 'GET', path: '/api/activity-logs' });

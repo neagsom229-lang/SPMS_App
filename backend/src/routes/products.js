@@ -168,7 +168,17 @@ router.get('/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    res.json(result.rows[0]);
+    const product = result.rows[0];
+    try {
+      const imgs = await pool.query(
+        'SELECT id, url, thumbnail_url, sort_order, width, height, size, mimetype FROM tbl_product_images WHERE product_id = $1 AND tenant_id = $2 ORDER BY sort_order ASC, id ASC',
+        [req.params.id, scope.tenantId || product.tenant_id]
+      );
+      product.images = imgs.rows;
+    } catch (_) {
+      product.images = [];
+    }
+    res.json(product);
   } catch (error) {
     console.error('❌ Get product error:', error);
     res.status(500).json({ error: 'Failed to fetch product' });
@@ -217,7 +227,18 @@ router.post('/', authenticate, async (req, res) => {
   const isPublished = isPublishedRaw === undefined ? true : (isPublishedRaw === true || isPublishedRaw === 'true' || isPublishedRaw === 1 || isPublishedRaw === '1');
   const descEn = pick('description_en') ? String(pick('description_en')).slice(0, 2000) : null;
   const descKh = pick('description_kh') ? String(pick('description_kh')).slice(0, 2000) : null;
-  const imageUrl = pick('image_url') ? String(pick('image_url')).slice(0, 2000) : null;
+  const rawImages = Array.isArray(b.images) ? b.images : (Array.isArray(b.IMAGES) ? b.IMAGES : null);
+  const images = rawImages ? rawImages.slice(0, 10).map((img, i) => ({
+    url: String(img?.url || img?.image_url || '').slice(0, 2000),
+    thumbnailUrl: String(img?.thumbnailUrl || img?.thumbnail_url || '').slice(0, 2000) || null,
+    sortOrder: Number.isInteger(Number(img?.sortOrder ?? img?.sort_order)) ? Number(img?.sortOrder ?? img?.sort_order) : i,
+  })).filter(img => img.url) : null;
+  let imageUrl = pick('image_url') ? String(pick('image_url')).slice(0, 2000) : null;
+  let thumbnailUrl = pick('thumbnail_url') ? String(pick('thumbnail_url')).slice(0, 2000) : null;
+  if (images && images.length > 0) {
+    imageUrl = images[0].url;
+    thumbnailUrl = images[0].thumbnailUrl || thumbnailUrl;
+  }
 
   if (!name || name.length > 200) {
     return res.status(400).json({ error: 'Product name is required (max 200 characters)' });
@@ -264,8 +285,8 @@ router.post('/', authenticate, async (req, res) => {
     await client.query('BEGIN');
 
     const productResult = await client.query(
-      'INSERT INTO tbl_products (tenant_id, barcode, name, name_kh, brand, model, category_id, supplier_id, price, cost, stock, qty_alert, status, is_published, description_en, description_kh, image_url, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW()) RETURNING *',
-      [tenantId, barcode, name, nameKh, brand, model, categoryId, supplierId, price, cost, initialQty, qtyAlert, status, isPublished, descEn, descKh, imageUrl]
+      'INSERT INTO tbl_products (tenant_id, barcode, name, name_kh, brand, model, category_id, supplier_id, price, cost, stock, qty_alert, status, is_published, description_en, description_kh, image_url, thumbnail_url, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW()) RETURNING *',
+      [tenantId, barcode, name, nameKh, brand, model, categoryId, supplierId, price, cost, initialQty, qtyAlert, status, isPublished, descEn, descKh, imageUrl, thumbnailUrl]
     );
     const product = productResult.rows[0];
 
@@ -282,10 +303,21 @@ router.post('/', authenticate, async (req, res) => {
       );
     }
 
+    if (images && images.length > 0) {
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        await client.query(
+          'INSERT INTO tbl_product_images (tenant_id, product_id, url, thumbnail_url, sort_order) VALUES ($1, $2, $3, $4, $5)',
+          [tenantId, product.id, img.url, img.thumbnailUrl, i]
+        );
+      }
+    }
+
     await client.query('COMMIT');
     clearTenantCache(tenantId);
 
     product.name_en = product.name;
+    if (images && images.length > 0) product.images = images.map((img, i) => ({ ...img, sortOrder: i }));
     product.saleout_price = product.price;
     product.qty_instock = initialQty;
     product.stock = initialQty;
@@ -336,6 +368,7 @@ router.put('/:id', authenticate, async (req, res) => {
       cost: 'cost',
       buyin_price: 'cost',
       image_url: 'image_url',
+      thumbnail_url: 'thumbnail_url',
       description_en: 'description_en',
       description_kh: 'description_kh',
       is_published: 'is_published',
@@ -349,6 +382,16 @@ router.put('/:id', authenticate, async (req, res) => {
 
     const body = Object.create(null);
     for (const [key, value] of Object.entries(req.body || {})) body[key.toLowerCase()] = value;
+    const rawImages = Array.isArray(req.body?.images) ? req.body.images : (Array.isArray(req.body?.IMAGES) ? req.body.IMAGES : null);
+    const images = rawImages ? rawImages.slice(0, 10).map((img, i) => ({
+      url: String(img?.url || img?.image_url || '').slice(0, 2000),
+      thumbnailUrl: String(img?.thumbnailUrl || img?.thumbnail_url || '').slice(0, 2000) || null,
+      sortOrder: Number.isInteger(Number(img?.sortOrder ?? img?.sort_order)) ? Number(img?.sortOrder ?? img?.sort_order) : i,
+    })).filter(img => img.url) : null;
+    if (images && images.length > 0) {
+      if (body.image_url === undefined) body.image_url = images[0].url;
+      if (body.thumbnail_url === undefined) body.thumbnail_url = images[0].thumbnailUrl || '';
+    }
 
     for (const [key, column] of Object.entries(fieldMapping)) {
       if (body[key] !== undefined && !updates.some(u => u.startsWith(`${column} =`))) {
@@ -365,24 +408,37 @@ router.put('/:id', authenticate, async (req, res) => {
       }
     }
 
-    if (updates.length === 0) {
+    if (updates.length === 0 && !images) {
       return res.status(400).json({ error: 'No valid fields to update' });
     }
 
-    values.push(req.params.id);
-    values.push(tenantId);
+    let updatedProduct = existing.rows[0];
+    if (updates.length > 0) {
+      values.push(req.params.id);
+      values.push(tenantId);
+      const query = `
+        UPDATE tbl_products 
+        SET ${updates.join(', ')} 
+        WHERE id = $${paramIndex} AND tenant_id = $${paramIndex + 1}
+        RETURNING *
+      `;
+      const result = await pool.query(query, values);
+      updatedProduct = result.rows[0] || updatedProduct;
+    }
 
-    const query = `
-      UPDATE tbl_products 
-      SET ${updates.join(', ')} 
-      WHERE id = $${paramIndex} AND tenant_id = $${paramIndex + 1}
-      RETURNING *
-    `;
+    if (images) {
+      await pool.query('DELETE FROM tbl_product_images WHERE product_id = $1 AND tenant_id = $2', [req.params.id, tenantId]);
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        await pool.query(
+          'INSERT INTO tbl_product_images (tenant_id, product_id, url, thumbnail_url, sort_order) VALUES ($1, $2, $3, $4, $5)',
+          [tenantId, req.params.id, img.url, img.thumbnailUrl, i]
+        );
+      }
+      updatedProduct.images = images.map((img, i) => ({ ...img, sortOrder: i }));
+    }
 
-    const result = await pool.query(query, values);
-    const updatedProduct = result.rows[0];
     if (updatedProduct) updatedProduct.name_en = updatedProduct.name;
-
     clearTenantCache(tenantId);
     res.json(updatedProduct);
   } catch (error) {
