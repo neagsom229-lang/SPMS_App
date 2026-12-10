@@ -6,6 +6,14 @@ const { authenticate, getScope } = require('../middleware/auth');
 const { REVENUE_STATUSES, EXCLUDED_STATUSES } = require('../constants/sales');
 
 const router = express.Router();
+const EXPORT_CAP = 10000;
+
+// One cap for both export paths: never build a workbook from an unbounded
+// result set. The +1 row tells us whether the data was truncated.
+const capRows = (rows, cap = EXPORT_CAP) => ({
+  rows: rows.slice(0, cap),
+  truncated: rows.length > cap,
+});
 
 // Each report: SQL (tenant-filtered) + column definitions
 const REPORTS = {
@@ -39,6 +47,12 @@ const REPORTS = {
           FROM tbl_stock s JOIN tbl_products p ON p.id = s.productid
           WHERE ($1::int IS NULL OR s.tenant_id = $1) ORDER BY p.id`,
     columns: [['ID', 'id'], ['Barcode', 'barcode'], ['Name', 'name'], ['In stock', 'qtyinstock'], ['Available', 'qtyavailable'], ['Reserved', 'qtyreserved'], ['Alert level', 'qty_alert']]
+  },
+  suppliers: {
+    sql: `SELECT id, sup_name, contact_person, phone, email, address, created_at
+          FROM tbl_suppliers
+          WHERE ($1::int IS NULL OR tenant_id = $1) ORDER BY id`,
+    columns: [['ID', 'id'], ['Name', 'sup_name'], ['Contact', 'contact_person'], ['Phone', 'phone'], ['Email', 'email'], ['Address', 'address'], ['Created', 'created_at']]
   }
 };
 
@@ -50,14 +64,12 @@ router.get('/rows/:type', authenticate, async (req, res) => {
     const report = REPORTS[req.params.type];
     if (!report) return res.status(400).json({ error: 'Unknown report type', supported: Object.keys(REPORTS) });
     const queryParams = report.params ? [scope.tenantId, report.params] : [scope.tenantId];
-    const CAP = 10000;
     const limitParam = queryParams.length + 1;
     const { rows: fetched } = await pool.query(
       `SELECT * FROM (${report.sql}) AS report_rows LIMIT $${limitParam}`,
-      [...queryParams, CAP + 1]
+      [...queryParams, EXPORT_CAP + 1]
     );
-    const truncated = fetched.length > CAP;
-    const rows = truncated ? fetched.slice(0, CAP) : fetched;
+    const { rows, truncated } = capRows(fetched);
     res.set('X-Truncated', truncated ? 'true' : 'false');
     res.json({ rows });
   } catch (err) {
@@ -75,7 +87,13 @@ router.get('/export/:type', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Unknown report type', supported: Object.keys(REPORTS) });
     }
     const queryParams = report.params ? [scope.tenantId, report.params] : [scope.tenantId];
-    const { rows } = await pool.query(report.sql, queryParams);
+    const limitParam = queryParams.length + 1;
+    const { rows: fetched } = await pool.query(
+      `SELECT * FROM (${report.sql}) AS report_rows LIMIT $${limitParam}`,
+      [...queryParams, EXPORT_CAP + 1]
+    );
+    const { rows, truncated } = capRows(fetched);
+    res.set('X-Truncated', truncated ? 'true' : 'false');
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(req.params.type);
     ws.columns = report.columns.map(([header, key]) => ({ header, key, width: 18 }));
@@ -92,3 +110,4 @@ router.get('/export/:type', authenticate, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.capRows = capRows;

@@ -92,6 +92,13 @@ const Profile = () => {
   const [totpCode, setTotpCode] = useState('');
   const [totpLoading, setTotpLoading] = useState(false);
 
+  // ===== PHONE VERIFICATION (SMS) =====
+  const [phoneVerified, setPhoneVerified] = useState(!!user?.phoneVerified);
+  const [phoneInput, setPhoneInput] = useState(user?.phone || user?.PHONE || '');
+  const [phoneCode, setPhoneCode] = useState('');
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
+  const [phoneLoading, setPhoneLoading] = useState(false);
+
   // ===== STATS =====
   const [stats, setStats] = useState({
     totalOrders: 0,
@@ -380,7 +387,11 @@ const Profile = () => {
       }
 
       loadAvatarFromStorage();
-      try { const me = await apiClient.get('/auth/me'); setTotpEnabled(!!me.data?.user?.totpEnabled); } catch { /* non-critical */ }
+      try {
+        const me = await apiClient.get('/auth/me');
+        setTotpEnabled(!!me.data?.user?.totpEnabled);
+        setPhoneVerified(!!me.data?.user?.phoneVerified);
+      } catch { /* non-critical */ }
       await fetchUserStats();
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -546,6 +557,38 @@ const Profile = () => {
       showMessage(`❌ ${e.response?.data?.error || 'Failed to disable authenticator 2FA'}`, 'error');
     } finally { setTotpLoading(false); }
   }, [showMessage]);
+
+  // ===== PHONE VERIFICATION (SMS) =====
+  const sendPhoneOtp = useCallback(async () => {
+    const phone = phoneInput.trim();
+    if (!phone) {
+      showMessage('❌ Enter a phone number in international format, e.g. +85512345678', 'error');
+      return;
+    }
+    setPhoneLoading(true);
+    try {
+      const res = await apiClient.post('/auth/phone/send-otp', { phone });
+      setPhoneCodeSent(true);
+      setPhoneCode('');
+      showMessage(`✅ ${res.data?.message || 'Verification code sent'}`, 'success');
+    } catch (e) {
+      showMessage(`❌ ${e.response?.data?.error || 'Failed to send verification code'}`, 'error');
+    } finally { setPhoneLoading(false); }
+  }, [phoneInput, showMessage]);
+
+  const confirmPhoneOtp = useCallback(async () => {
+    if (!phoneCode.trim()) return;
+    setPhoneLoading(true);
+    try {
+      await apiClient.post('/auth/phone/verify', { otp: phoneCode.trim() });
+      setPhoneVerified(true);
+      setPhoneCodeSent(false);
+      setPhoneCode('');
+      showMessage('✅ Phone number verified', 'success');
+    } catch (e) {
+      showMessage(`❌ ${e.response?.data?.error || 'Invalid verification code'}`, 'error');
+    } finally { setPhoneLoading(false); }
+  }, [phoneCode, showMessage]);
 
   // ===== TOGGLE THEME =====
   const toggleTheme = useCallback(() => {
@@ -1327,6 +1370,58 @@ const Profile = () => {
                     {totpLoading ? 'Verifying...' : 'Confirm & Enable'}
                   </button>
                 </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Phone Verification (SMS)</h4>
+                <p style={{ margin: '4px 0 0', fontSize: 13, opacity: 0.8 }}>
+                  {phoneVerified
+                    ? 'Your phone number is verified and can receive login codes.'
+                    : 'Verify your phone to sign in with SMS codes. Standard message rates may apply.'}
+                </p>
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 999, background: phoneVerified ? 'rgba(34,197,94,0.15)' : 'rgba(148,163,184,0.2)', color: phoneVerified ? '#22c55e' : 'inherit' }}>
+                {phoneVerified ? 'Verified' : 'Not verified'}
+              </span>
+            </div>
+
+            {!phoneVerified && (
+              <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    placeholder="+85512345678"
+                    className="profile-form-input"
+                    style={{ maxWidth: 240 }}
+                  />
+                  <button type="button" onClick={sendPhoneOtp} disabled={phoneLoading} className="profile-password-toggle-btn">
+                    {phoneLoading ? 'Sending...' : (phoneCodeSent ? 'Resend code' : 'Send code')}
+                  </button>
+                </div>
+                {phoneCodeSent && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={phoneCode}
+                      onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="123456"
+                      className="profile-form-input"
+                      style={{ maxWidth: 180 }}
+                    />
+                    <button type="button" onClick={confirmPhoneOtp} disabled={phoneLoading || phoneCode.length < 6} className="profile-password-toggle-btn">
+                      {phoneLoading ? 'Verifying...' : 'Verify number'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

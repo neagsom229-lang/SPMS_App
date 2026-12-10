@@ -44,16 +44,25 @@ function checkPhoneRateLimit(phone) {
   return true;
 }
 
+const ORDER_EXPIRY_MS = Number(process.env.ONLINE_ORDER_EXPIRY_MS || 30 * 60 * 1000);
+const EXPIRY_SWEEP_MS = 60 * 1000;
+let lastExpirySweep = 0;
+
 async function expirePendingOrders(dbClient) {
   const client = dbClient || db;
   const res = await client.query(
-    `SELECT or_id, tenant_id FROM tbl_orders WHERE status = 'Pending'`
+    `SELECT or_id, tenant_id FROM tbl_orders
+      WHERE status = 'Pending'
+        AND created_at < NOW() - ($1::bigint * INTERVAL '1 millisecond')`,
+    [ORDER_EXPIRY_MS]
   );
   for (const ord of res.rows) {
-    await client.query(
-      `UPDATE tbl_orders SET status = 'Cancelled' WHERE or_id = $1`,
+    // Conditional update prevents a double restore if two sweeps overlap.
+    const changed = await client.query(
+      `UPDATE tbl_orders SET status = 'Cancelled' WHERE or_id = $1 AND status = 'Pending'`,
       [ord.or_id]
     );
+    if (!changed.rowCount) continue;
     const itemsRes = await client.query(
       `SELECT product_id, qty FROM tbl_order_items WHERE order_id = $1`,
       [ord.or_id]
@@ -73,6 +82,21 @@ async function expirePendingOrders(dbClient) {
 }
 router.expirePendingOrders = expirePendingOrders;
 
+// Storefront traffic drives the expiry sweep (throttled to once a minute), so
+// abandoned pending orders cannot hold stock forever without a cron job.
+async function sweepExpiredOrders() {
+  const now = Date.now();
+  if (now - lastExpirySweep < EXPIRY_SWEEP_MS) return 0;
+  lastExpirySweep = now;
+  try {
+    return await expirePendingOrders(db);
+  } catch (err) {
+    console.error('❌ Pending order expiry sweep failed:', err.message);
+    return 0;
+  }
+}
+router.sweepExpiredOrders = sweepExpiredOrders;
+
 // Helper to resolve store by slug
 async function getStoreBySlug(client, slug) {
   const queryText = 'SELECT * FROM store_settings WHERE slug = $1';
@@ -90,6 +114,7 @@ async function getStoreBySlug(client, slug) {
 // GET /api/public/store/:slug
 router.get('/store/:slug', async (req, res) => {
   try {
+    await sweepExpiredOrders();
     const { slug } = req.params;
     const store = await getStoreBySlug(db, slug);
     if (!store || !store.tenant_status || store.tenant_status.toLowerCase() !== 'active') {
@@ -137,6 +162,7 @@ router.get('/store/:slug/categories', async (req, res) => {
 // GET /api/public/store/:slug/menu
 router.get('/store/:slug/menu', async (req, res) => {
   try {
+    await sweepExpiredOrders();
     const { slug } = req.params;
     const { category, q, sort } = req.query;
 
@@ -155,7 +181,7 @@ router.get('/store/:slug/menu', async (req, res) => {
       FROM tbl_products p
       LEFT JOIN tbl_categories c ON p.category_id = c.id
       LEFT JOIN tbl_stock s ON s.productid = p.id AND s.tenant_id = p.tenant_id
-      WHERE p.tenant_id = $1
+      WHERE p.tenant_id = $1 AND p.status = 'Active' AND p.is_published = true
     `;
     const params = [tenantId];
     let paramIdx = 2;
@@ -226,6 +252,7 @@ router.get('/store/:slug/menu', async (req, res) => {
 
 // POST /api/public/store/:slug/orders -> Create Online Order
 router.post('/store/:slug/orders', publicOrderLimiter, async (req, res) => {
+  await sweepExpiredOrders();
   const client = await db.connect();
   try {
     const { slug } = req.params;

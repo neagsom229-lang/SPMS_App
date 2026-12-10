@@ -10,6 +10,12 @@ import {
 
 // Empty VITE_GOOGLE_CLIENT_ID hides the Google button entirely.
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+// A client ID that is not authorised for loopback origins makes Google's GSI
+// script fail with a 403 on local dev / e2e hosts. Do not load it there: this
+// keeps local flows error-free without changing production sign-in.
+const IS_LOOPBACK = typeof window !== 'undefined' &&
+  /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i.test(window.location.hostname);
+const GOOGLE_ENABLED = Boolean(GOOGLE_CLIENT_ID) && !IS_LOOPBACK;
 
 const Login = () => {
   const navigate = useNavigate();
@@ -76,7 +82,7 @@ const Login = () => {
   }, [loginWithGoogle, navigate]);
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID) return undefined;
+    if (!GOOGLE_ENABLED) return undefined;
 
     const initGoogle = () => {
       if (!window.google?.accounts?.id) return;
@@ -274,7 +280,7 @@ const Login = () => {
                     <input type="checkbox" className="rounded border-white/20 bg-white/5 text-indigo-500 focus:ring-indigo-400" />
                     Remember me
                   </label>
-                  <Link to="/forgot-password" className="text-sm text-indigo-300 hover:text-indigo-200 transition-colors">Forgot password?</Link>
+                  <span className="text-sm text-indigo-300" title="Password resets are performed by your administrator">Forgot password? Contact admin</span>
                 </div>
               </>
             ) : (
@@ -336,8 +342,8 @@ const Login = () => {
             )}
           </form>
 
-          {/* Google sign-in (only when VITE_GOOGLE_CLIENT_ID is configured) */}
-          {!otpStep && GOOGLE_CLIENT_ID && (
+          {/* Google sign-in (only when configured and authorised for this origin) */}
+          {!otpStep && GOOGLE_ENABLED && (
             <>
               <div className="flex items-center gap-3 my-5">
                 <div className="flex-1 h-px bg-white/10" />
@@ -351,7 +357,7 @@ const Login = () => {
 
         {/* Footer */}
         <p className="text-center text-xs text-indigo-300/50 mt-6">
-          Protected by bank-grade encryption 🔒
+          Protected by secure authentication 🔒
         </p>
       </div>
     </div>

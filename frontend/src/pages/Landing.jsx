@@ -232,9 +232,9 @@ const Landing = () => {
   ];
 
   const TESTIMONIALS = [
-    { name: 'Sopheak Chan', role: 'Owner, Phnom Penh Gaming Rig Co.', content: 'Closing the shop used to take an hour of counting. Now I check TechFlow on my phone and I am done in five minutes.', initials: 'SC', rating: 5, avatar: 'https://ui-avatars.com/api/?name=Sopheak+Chan&background=06b6d4&color=0f172a&size=60' },
-    { name: 'Ratanak Vong', role: 'Manager, Silicon Valley Electronics', content: 'We stopped running out of RTX graphics cards because the low-stock alerts actually reach us before the shelf is empty.', initials: 'RV', rating: 5, avatar: 'https://ui-avatars.com/api/?name=Ratanak+Vong&background=06b6d4&color=0f172a&size=60' },
-    { name: 'Sreymom Kong', role: 'Founder, NextGen Tech Store', content: 'My staff learned the till in a day. The reports are the first thing my accountant asks for now.', initials: 'SK', rating: 5, avatar: 'https://ui-avatars.com/api/?name=Sreymom+Kong&background=06b6d4&color=0f172a&size=60' },
+    { name: 'Sopheak Chan', role: 'Owner, Phnom Penh Gaming Rig Co.', content: 'Closing the shop used to take an hour of counting. Now I check TechFlow on my phone and I am done in five minutes.', initials: 'SC', rating: 5 },
+    { name: 'Ratanak Vong', role: 'Manager, Silicon Valley Electronics', content: 'We stopped running out of RTX graphics cards because the low-stock alerts actually reach us before the shelf is empty.', initials: 'RV', rating: 5 },
+    { name: 'Sreymom Kong', role: 'Founder, NextGen Tech Store', content: 'My staff learned the till in a day. The reports are the first thing my accountant asks for now.', initials: 'SK', rating: 5 },
   ];
 
   const PLANS = [
@@ -1059,7 +1059,7 @@ const Landing = () => {
               <div key={activeTestimonial} className="kf-quote-crossfade">
                 <p className="kf-display kf-quote-text">{TESTIMONIALS[activeTestimonial].content}</p>
                 <div className="flex items-center gap-4 mt-8">
-                  <img src={TESTIMONIALS[activeTestimonial].avatar} alt={TESTIMONIALS[activeTestimonial].name} className="kf-avatar-img" />
+                  <span className="kf-avatar-badge kf-avatar-badge-lg" aria-hidden="true">{TESTIMONIALS[activeTestimonial].initials}</span>
                   <div>
                     <div className="kf-body font-semibold" style={{ color: 'var(--kf-cream)' }}>{TESTIMONIALS[activeTestimonial].name}</div>
                     <div className="kf-caption">{TESTIMONIALS[activeTestimonial].role}</div>

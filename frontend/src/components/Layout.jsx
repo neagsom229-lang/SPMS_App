@@ -50,12 +50,9 @@ const Layout = ({ children }) => {
   
   // ===== STATE =====
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [searchQuery] = useState('');
-  const [, setSearchResults] = useState([]);
   const [avatarPreview, setAvatarPreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [greeting, setGreeting] = useState('Good morning');
-  const [, setShowSearchResults] = useState(false);
   const [, setIsOnline] = useState(navigator.onLine);
 
   const headerRef = useRef(null);
@@ -146,26 +143,6 @@ const Layout = ({ children }) => {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
-
-  const performSearch = useCallback((query) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      setShowSearchResults(false);
-      return;
-    }
-    const results = menu.filter(item => {
-      const searchLower = query.toLowerCase();
-      return item.label.toLowerCase().includes(searchLower) ||
-             (item.keywords && item.keywords.some(kw => kw.toLowerCase().includes(searchLower)));
-    });
-    setSearchResults(results);
-    setShowSearchResults(results.length > 0);
-  }, [menu]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => performSearch(searchQuery), 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, performSearch]);
 
   const userName = user?.fullname || user?.username || user?.name || 'Admin';
   const userRole = user?.role || user?.role_name || 'Admin';
@@ -337,7 +314,7 @@ const Layout = ({ children }) => {
                     {currentPage}
                   </h2>
                   <p className="text-xs text-slate-400 hidden xs:block truncate font-medium">
-                    {greeting} • {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    {greeting} • {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                   </p>
                 </div>
               </div>

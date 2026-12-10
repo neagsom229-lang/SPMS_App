@@ -248,18 +248,29 @@ router.get('/online', authenticate, async (req, res) => {
     const result = await pool.query(query, params);
     const orders = result.rows;
 
+    // One query for the whole page instead of one query per order. Ordering by
+    // order_id + id keeps each order's line items in their original sequence.
+    const orderIds = orders.map((ord) => ord.or_id);
+    const itemsByOrder = new Map();
+    if (orderIds.length > 0) {
+      const itemsRes = await pool.query(
+        `SELECT i.order_id, i.qty, i.unit_price, i.subtotal, p.name as product_name, p.name as name
+         FROM tbl_order_items i
+         LEFT JOIN tbl_products p ON p.id = i.product_id
+         WHERE i.order_id = ANY($1::int[])
+         ORDER BY i.order_id, i.id`,
+        [orderIds]
+      );
+      for (const { order_id, qty, unit_price, subtotal, product_name, name } of itemsRes.rows) {
+        if (!itemsByOrder.has(order_id)) itemsByOrder.set(order_id, []);
+        itemsByOrder.get(order_id).push({ qty, unit_price, subtotal, product_name, name });
+      }
+    }
     for (const ord of orders) {
       if (!ord.customer_name && ord.customer_name_rel) {
         ord.customer_name = ord.customer_name_rel;
       }
-      const itemsRes = await pool.query(
-        `SELECT i.qty, i.unit_price, i.subtotal, p.name as product_name, p.name as name
-         FROM tbl_order_items i
-         LEFT JOIN tbl_products p ON p.id = i.product_id
-         WHERE i.order_id = $1`,
-        [ord.or_id]
-      );
-      ord.items = itemsRes.rows;
+      ord.items = itemsByOrder.get(ord.or_id) || [];
     }
 
     res.json({

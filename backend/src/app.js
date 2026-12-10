@@ -66,6 +66,9 @@ const {
 } = require("./middleware/rateLimit");
 const { authenticate, getScope, requireSuperAdmin } = require("./middleware/auth");
 const { parsePaging } = require("./utils/paging");
+const requestId = require("./middleware/requestId");
+const timing = require("./middleware/timing");
+const { createDocsHandlers } = require("./routes/docs");
 
 // ============================================
 // CHECK ENVIRONMENT
@@ -80,6 +83,8 @@ const PORT = process.env.PORT || 5000;
 
 app.set("trust proxy", 1);
 app.use(helmet());
+app.use(requestId);
+app.use(timing);
 
 // Request lines are logged once by morgan below. The old dev-only middleware
 // printed each request a second time (and in a different format).
@@ -139,8 +144,11 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 // ============================================
 // LOGGING
 // ============================================
+// Combined log format with the correlation ID in the first column, so a
+// support ticket can quote one ID and find every log line for that request.
+morgan.token("request-id", (req) => req.id || "-");
 app.use(
-  morgan("combined", {
+  morgan(':request-id :remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"', {
     stream: {
       write: (message) => logger.info(message.trim()),
     },
@@ -167,7 +175,13 @@ app.use("/api/export", apiLimiter);
 // ============================================
 // Liveness: process is running; no DB dependency.
 app.get("/health/live", (req, res) => {
-  res.status(200).json({ status: "live", timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: "live",
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    node: process.version,
+    pid: process.pid,
+  });
 });
 
 // Readiness: confirms the backend can reach PostgreSQL with a lightweight check.
@@ -274,9 +288,21 @@ mountRoute('/api/uploads', uploadRoutes);
 app.mountedRoutes = appMountedRoutes;
 app.mountedRoutes.push({ method: 'GET', path: '/api/activity-logs' });
 app.mountedRoutes.push({ method: 'GET', path: '/api/system/stats' });
+app.mountedRoutes.push({ method: 'GET', path: '/health' });
+app.mountedRoutes.push({ method: 'GET', path: '/health/live' });
+app.mountedRoutes.push({ method: 'GET', path: '/health/ready' });
 
 // System stats route
 app.get('/api/system/stats', authenticate, requireSuperAdmin, tenantRoutes.systemStatsHandler);
+
+// ============================================
+// API REFERENCE (OpenAPI + self-contained viewer)
+// ============================================
+const docs = createDocsHandlers(() => app.mountedRoutes);
+app.mountedRoutes.push({ method: 'GET', path: '/api-docs' });
+app.mountedRoutes.push({ method: 'GET', path: '/api-docs.json' });
+app.get('/api-docs', docs.html);
+app.get('/api-docs.json', docs.json);
 
 // ============================================
 // 404 HANDLER - MUST BE LAST
@@ -287,6 +313,7 @@ app.use((req, res) => {
     message: `Route ${req.method} ${req.url} not found`,
     path: req.url,
     method: req.method,
+    requestId: req.id,
   });
 });
 
@@ -300,6 +327,7 @@ app.use((err, req, res, next) => {
 
   logger.error(
     `${status} - ${err.message} - ${req.originalUrl} - ${req.method} - ${req.ip}`,
+    { requestId: req.id },
   );
   if (isServerError) {
     console.error('❌ Server Error:', err.stack);
@@ -309,6 +337,7 @@ app.use((err, req, res, next) => {
     error: message,
     status,
     path: req.url,
+    requestId: req.id,
   });
 });
 
