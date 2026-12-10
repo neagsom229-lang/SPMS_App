@@ -143,7 +143,10 @@ async function main() {
     stdio: 'inherit',
     // A new process group on POSIX lets shutdown signal the whole tree.
     detached: POSIX_GROUP,
-    env: childEnv({ VITE_API_URL: `http://127.0.0.1:${BACKEND_PORT}/api` }),
+    env: childEnv({
+      VITE_API_URL: `http://127.0.0.1:${BACKEND_PORT}/api`,
+      VITE_PROXY_TARGET: `http://127.0.0.1:${BACKEND_PORT}/api`,
+    }),
   });
 
   let shuttingDown = false;

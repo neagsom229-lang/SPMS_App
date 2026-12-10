@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+import { loadProductionAssets } from './utils/productionAssets'
 import * as Sentry from '@sentry/react';
 
 if (import.meta.env.VITE_SENTRY_DSN) {
@@ -12,6 +13,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
     environment: import.meta.env.MODE,
   });
 }
+
+loadProductionAssets();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <App />

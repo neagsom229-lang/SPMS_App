@@ -114,7 +114,7 @@ router.post('/phone/send-otp', authenticate, async (req, res) => {
     try {
       await sendSmsOtp(phone, otp);
     } catch (e) {
-      if (e.code === 'SMS_NOT_CONFIGURED') return res.status(503).json({ error: 'SMS verification is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER.' });
+      if (e.code === 'SMS_NOT_CONFIGURED') return res.status(503).json({ error: 'SMS verification is not configured. Set INFOBIP_API_KEY and INFOBIP_BASE_URL (or TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER).' });
       return res.status(502).json({ error: 'Failed to send verification code' });
     }
     res.json({ message: 'Verification code sent', phone: phone.replace(/(\+\d{2})\d+(?=\d{2})/, '$1****') });
@@ -299,7 +299,7 @@ router.post('/login', async (req, res) => {
       } catch (e) {
         console.error('❌ OTP send error:', e.message);
         if (e.code === 'SMS_NOT_CONFIGURED') {
-          return res.status(503).json({ error: 'SMS verification is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER.' });
+          return res.status(503).json({ error: 'SMS verification is not configured. Set INFOBIP_API_KEY and INFOBIP_BASE_URL (or TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER).' });
         }
         return res.status(502).json({ error: 'Failed to send verification code' });
       }
@@ -397,8 +397,13 @@ router.post('/google', async (req, res) => {
       user: buildUserResponse(user, email),
     });
   } catch (err) {
-    console.error('❌ Google login error:', err.message);
-    res.status(500).json({ error: 'Google sign-in failed' });
+    console.error('❌ Google login CRITICAL ERROR:', err.message);
+    console.error('❌ Full stack trace:', err.stack);
+    res.status(500).json({ 
+      error: 'Google sign-in failed', 
+      detail: err.message,
+      stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
+    });
   }
 });
 

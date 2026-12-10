@@ -20,7 +20,12 @@ const BASELINE = path.join(ROOT, 'database', 'baseline.sql');
 const MIGRATIONS = path.join(ROOT, 'database', 'migrations');
 const REPLAY_DB = 'spms_replay_test';
 const BASELINE_MAX = 14;
-const LATEST = 33;
+// Derive the expected migration count from disk so adding an additive migration
+// does not require editing this guard (it still fails if any migration is not
+// applied to the test database).
+const LATEST = fs.readdirSync(MIGRATIONS)
+  .filter((f) => f.endsWith('.sql'))
+  .reduce((max, f) => Math.max(max, Number(f.slice(0, 3)) || 0), 0);
 
 function migrationFilesFrom(min, max) {
   return fs.readdirSync(MIGRATIONS)

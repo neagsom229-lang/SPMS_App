@@ -214,15 +214,15 @@ const Help = () => {
       questions: [
         {
           q: 'How do I change my password?',
-          a: 'Go to Settings > Security. Enter your current password, then your new password. Confirm the new password and click "Update" to save the changes.'
+          a: 'Open the Change Password page from your Profile menu. Enter your current password, then your new password, and confirm to save the changes.'
         },
         {
           q: 'How do I set up two-factor authentication?',
-          a: 'Go to Settings > Security > Two-Factor Authentication. Enable 2FA and follow the setup instructions to link your authenticator app or receive SMS codes.'
+          a: 'Go to Profile > Security > Two-Factor Authentication. Enable TOTP there and follow the setup instructions to link your authenticator app. You can also verify a phone number in the same section to receive SMS login codes.'
         },
         {
           q: 'How do I manage user permissions?',
-          a: 'Admins can go to Settings > Users. Click on a user to view their permissions. You can assign or revoke permissions based on their role and responsibilities.'
+          a: 'Admins can open the Users page from the sidebar. Roles (Admin, Staff, Viewer) control what each user can do; change a user\'s role there.'
         }
       ]
     }

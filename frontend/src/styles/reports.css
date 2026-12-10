@@ -6,7 +6,8 @@
    so every number in the table lines up.
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap');
+/* Web fonts are injected for production hosts by utils/productionAssets.js.
+   Local/dev runs intentionally use the system font stack (no external TLS). */
 
 :root {
   /* ---- Brand ---- */

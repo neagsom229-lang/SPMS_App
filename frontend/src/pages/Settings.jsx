@@ -42,7 +42,7 @@ import {
 
 const Settings = () => {
   const { user, setUser } = useAuth();
-  const [loading, setLoading] = useState(false);
+  const [loading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('profile');
   const [showPassword, setShowPassword] = useState(false);
@@ -75,17 +75,17 @@ const Settings = () => {
 
   // ===== AI RESPONSES =====
   const aiResponses = {
-    'password': "🔐 To change your password:\n1. Go to Security tab\n2. Enter your current password\n3. Enter your new password (min 8 characters)\n4. Confirm your new password\n5. Click 'Update Security'\n\n💡 Tip: Use a mix of letters, numbers, and special characters for a strong password.",
+    'password': "🔐 To change your password:\n1. Open the Change Password page from your Profile menu\n2. Enter your current password\n3. Enter your new password (min 8 characters) and confirm\n4. Submit the change\n\n💡 Use a mix of letters, numbers, and special characters.",
 
     'inventory': "📦 Here's how to manage inventory effectively:\n1. Go to Products > Stock\n2. Use the 'Low Stock' filter to see items that need reordering\n3. Set up automatic reorder points\n4. Use the bulk update feature for quick changes\n5. Generate inventory reports weekly\n\n📊 Pro tip: Track your best-selling items to optimize stock levels.",
 
     'sales report': "📊 To generate a sales report:\n1. Navigate to Reports > Sales\n2. Select your date range\n3. Choose report type (Daily/Weekly/Monthly)\n4. Click 'Generate'\n5. Export as PDF, Excel, or CSV\n\n📈 Pro tip: Compare month-over-month data to identify trends.",
 
-    '2fa': "🔐 Setting up Two-Factor Authentication:\n1. Go to Security tab\n2. Click on 'Two-Factor Authentication'\n3. Scan the QR code with your authenticator app\n4. Enter the 6-digit code\n5. Click 'Verify & Enable'\n\n✅ Your account is now 2FA protected!",
+    '2fa': "🔐 Setting up Two-Factor Authentication:\n1. Open Profile > Security\n2. Find 'Two-Factor Authentication'\n3. Scan the QR code with your authenticator app\n4. Enter the 6-digit code and enable it\n\n✅ TOTP is the supported self-service 2FA method.",
 
     'profile update': "👤 To update your profile:\n1. Go to Profile tab\n2. Update your full name, email, or phone\n3. Click 'Save Changes'\n4. For avatar, click the camera icon on your profile picture\n\n📸 Tip: Use a clear photo for your profile picture.",
 
-    'backup': "💾 To backup your data:\n1. Go to Backup tab\n2. Click 'Create Backup'\n3. Wait for the backup to complete\n4. Download the backup file\n5. Store it in a safe location\n\n🔄 Schedule automatic backups for peace of mind.",
+    'backup': "💾 Backups are managed by your hosting provider. To keep a local copy of your business data, open Reports and export CSV (or Excel where enabled), then store the file securely.",
 
     'default': "🤖 I understand you're asking about that. Here are some things I can help with:\n• Password management 🔐\n• Inventory optimization 📦\n• Sales reporting 📊\n• Security settings 🛡️\n• Profile updates 👤\n• Data backup 💾\n\nJust type your question and I'll do my best to help!"
   };
@@ -284,11 +284,8 @@ const Settings = () => {
   });
 
   // ===== BACKUP =====
-  const [backups, setBackups] = useState([
-    { id: 1, name: 'Backup_2026-07-30.zip', size: '245 MB', date: '2026-07-30 14:30', type: 'Full' },
-    { id: 2, name: 'Backup_2026-07-29.zip', size: '238 MB', date: '2026-07-29 14:30', type: 'Full' },
-    { id: 3, name: 'Backup_2026-07-28.zip', size: '120 MB', date: '2026-07-28 14:30', type: 'Partial' },
-  ]);
+  // No fake backup history: backups are managed by the host, not this browser.
+  const [backups] = useState([]);
 
   // ===== TABS CONFIGURATION WITH ROLE ACCESS =====
   const tabs = [
@@ -412,84 +409,43 @@ const Settings = () => {
   };
 
   // ===== HANDLE PREFERENCES UPDATE =====
-  const handlePreferenceUpdate = async () => {
-    setSaving(true);
+  // Preferences persist to the browser (theme/language/currency/date format).
+  const handlePreferenceUpdate = () => {
     try {
       localStorage.setItem('theme', preferences.theme);
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      localStorage.setItem('language', preferences.language);
+      localStorage.setItem('currency', preferences.currency);
+      localStorage.setItem('dateFormat', preferences.dateFormat);
+      if (preferences.theme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
       toast.success('Preferences saved!');
     } catch (error) {
       toast.error('Failed to save preferences');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // ===== HANDLE SYSTEM UPDATE =====
-  const handleSystemUpdate = async () => {
-    setSaving(true);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 1200));
-      toast.success('System settings updated!');
-    } catch (error) {
-      toast.error('Failed to update system settings');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // ===== HANDLE PERMISSION UPDATE =====
-  const handlePermissionUpdate = async () => {
-    setSaving(true);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      toast.success('Permissions updated!');
-    } catch (error) {
-      toast.error('Failed to update permissions');
-    } finally {
-      setSaving(false);
     }
   };
 
   // ===== HANDLE NOTIFICATION UPDATE =====
-  const handleNotificationUpdate = async () => {
-    setSaving(true);
+  // Notification toggles persist to the browser for this device.
+  const handleNotificationUpdate = () => {
     try {
-      await new Promise(resolve => setTimeout(resolve, 800));
+      localStorage.setItem('notificationSettings', JSON.stringify(notificationSettings));
       toast.success('Notification settings updated!');
     } catch (error) {
       toast.error('Failed to update notification settings');
-    } finally {
-      setSaving(false);
     }
   };
 
   // ===== HANDLE BACKUP =====
-  const handleCreateBackup = async () => {
-    setLoading(true);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      const newBackup = {
-        id: backups.length + 1,
-        name: `Backup_${new Date().toISOString().slice(0,10)}.zip`,
-        size: `${Math.floor(Math.random() * 200) + 100} MB`,
-        date: new Date().toLocaleString(),
-        type: 'Full'
-      };
-      setBackups([newBackup, ...backups]);
-      toast.success('Backup created successfully!');
-    } catch (error) {
-      toast.error('Failed to create backup');
-    } finally {
-      setLoading(false);
-    }
+  // Backups are a hosting concern; never claim one was created locally.
+  const handleCreateBackup = () => {
+    toast('Backups are managed by your host. Use Reports > Export CSV for a local data copy.', { icon: 'ℹ️' });
   };
 
-  const handleDeleteBackup = (id) => {
-    if (window.confirm('Are you sure you want to delete this backup?')) {
-      setBackups(backups.filter(b => b.id !== id));
-      toast.success('Backup deleted successfully');
-    }
+  const handleDeleteBackup = () => {
+    toast('Backups are managed by your host; nothing was deleted here.', { icon: 'ℹ️' });
   };
 
   // ===== RENDER AI ASSISTANT TAB =====
@@ -1111,13 +1067,11 @@ const Settings = () => {
 
         <div className="flex justify-end pt-4">
           <button
-            onClick={() => {
-              toast.success('Security settings updated!');
-            }}
+            onClick={() => { window.location.href = '/change-password'; }}
             className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg transition-all duration-300 hover:scale-105 font-medium flex items-center gap-2"
           >
             <Save className="w-4 h-4" />
-            Update Security
+            Change Password
           </button>
         </div>
       </div>
@@ -1330,25 +1284,6 @@ const Settings = () => {
         </div>
       </div>
 
-      <div className="flex justify-end pt-4">
-        <button
-          onClick={handleSystemUpdate}
-          disabled={saving}
-          className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg transition-all duration-300 hover:scale-105 font-medium disabled:opacity-50 flex items-center gap-2"
-        >
-          {saving ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Save className="w-4 h-4" />
-              Save System Settings
-            </>
-          )}
-        </button>
-      </div>
     </div>
   );
 
@@ -1399,25 +1334,6 @@ const Settings = () => {
         ))}
       </div>
 
-      <div className="flex justify-end pt-4">
-        <button
-          onClick={handlePermissionUpdate}
-          disabled={saving}
-          className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg transition-all duration-300 hover:scale-105 font-medium disabled:opacity-50 flex items-center gap-2"
-        >
-          {saving ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Save className="w-4 h-4" />
-              Update Permissions
-            </>
-          )}
-        </button>
-      </div>
     </div>
   );
 
@@ -1440,7 +1356,7 @@ const Settings = () => {
           </span>
           <button
             className="ml-auto px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all duration-300 flex items-center gap-2 text-sm"
-            onClick={() => toast.success('Add user modal would open here')}
+            onClick={() => { window.location.href = '/users'; }}
           >
             <Plus className="w-4 h-4" />
             Add User

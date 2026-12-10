@@ -135,7 +135,9 @@ async function main() {
   frontend = spawn(process.execPath, [vite, 'preview', '--host', '127.0.0.1', '--port', String(FRONTEND_PORT), '--strictPort'], {
     cwd: FRONTEND,
     stdio: 'inherit',
-    env: childEnv(),
+    // Preview must proxy /uploads (and any other same-origin path) to the e2e
+    // backend, never to whatever happens to listen on the default dev port.
+    env: childEnv({ VITE_PROXY_TARGET: API }),
   });
   frontend.on('exit', code => {
     if (!stopping) {

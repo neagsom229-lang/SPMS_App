@@ -14,6 +14,7 @@
     "test:dev-smoke": "node backend/scripts/dev-smoke.js",
     "verify": "node backend/scripts/verify.js && node scripts/verify-store.js",
     "verify:store": "node scripts/verify-store.js",
+    "docs:openapi": "node backend/scripts/generate-openapi.js",
     "gen:images": "node scripts/gen-images.js",
     "db:deploy": "powershell -ExecutionPolicy Bypass -File ./backend/scripts/deploy-db.ps1 -Target live",
     "db:deploy:dry": "powershell -ExecutionPolicy Bypass -File ./backend/scripts/deploy-db.ps1 -Target local -DryRun",

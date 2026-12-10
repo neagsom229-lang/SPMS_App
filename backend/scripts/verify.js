@@ -207,15 +207,33 @@ if (built) {
 
 // 6. npm audit ---------------------------------------------------------------
 step('6/7 npm audit (omit=dev, high)');
+// A registry timeout is not a vulnerability. Retry only transport failures;
+// a real high/critical advisory still fails on the first attempt.
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function auditWithRetry(dir, label) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      execFileSync('npm', ['audit', '--omit=dev', '--audit-level=high'], {
+        cwd: dir,
+        stdio: 'pipe',
+        encoding: 'utf8',
+        shell: process.platform === 'win32',
+      });
+      return;
+    } catch (e) {
+      const output = `${e.stdout || ''}${e.stderr || ''}${e.message || ''}`;
+      const realAdvisory = /Severity:\s*(high|critical)/i.test(output);
+      const transportError = /ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|fetch failed|network|socket hang up/i.test(output);
+      if (realAdvisory || !transportError || attempt === 3) throw e;
+      console.log(`  ${label}: npm registry error, retry ${attempt}/3`);
+      sleep(1000);
+    }
+  }
+}
 for (const dir of [ROOT, BACKEND, FRONTEND]) {
   const label = path.relative(ROOT, dir) || '.';
   run(`npm audit (${label})`, () => {
-    execFileSync('npm', ['audit', '--omit=dev', '--audit-level=high'], {
-      cwd: dir,
-      stdio: 'pipe',
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-    });
+    auditWithRetry(dir, label);
     console.log(`  ${label}: no high/critical advisories in production dependencies`);
   });
 }

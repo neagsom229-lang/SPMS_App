@@ -94,6 +94,9 @@ const Orders = () => {
   const [messageType, setMessageType] = useState("success");
   const [searchTerm, setSearchTerm] = useState("");
   const [productPage, setProductPage] = useState(1);
+  // A search can change page and query in the same tick. Ignore responses from
+  // the superseded request so an older empty page cannot overwrite new results.
+  const productFetchSeq = useRef(0);
   const [productPaging, setProductPaging] = useState({ total: 0, totalPages: 1, limit: 50 });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [savedOrderData, setSavedOrderData] = useState(null);
@@ -195,11 +198,12 @@ const Orders = () => {
   // FETCH PRODUCTS
   // ============================================
   const fetchProducts = useCallback(async () => {
+    const seq = ++productFetchSeq.current;
     try {
       const { rows, pagination } = await fetchPage(apiClient, "/products", {
         params: { page: productPage, limit: 50, q: searchTerm || undefined },
       });
-      if (!isMounted.current) return;
+      if (!isMounted.current || seq !== productFetchSeq.current) return;
       const list = (rows || []).map(normalizeProduct).filter((p) => p && p.id);
       setProducts(list);
       setProductPaging(pagination);
@@ -208,7 +212,7 @@ const Orders = () => {
         "⚠️ Products API unavailable:",
         error?.message || error,
       );
-      if (isMounted.current) setProducts([]);
+      if (isMounted.current && seq === productFetchSeq.current) setProducts([]);
     }
   }, [productPage, searchTerm]);
 
@@ -686,12 +690,19 @@ const Orders = () => {
         showMessage("❌ Cannot delete this order: no order id", "error");
         return;
       }
-      if (!window.confirm("Are you sure you want to delete this order?"))
+      if (!window.confirm("Are you sure you want to void this order? Stock will be restored."))
         return;
 
+      // The API requires a void reason; without one this button always failed.
+      const reason = window.prompt("Reason for voiding this order (required):");
+      if (!reason || !reason.trim()) {
+        showMessage("❌ A void reason is required", "error");
+        return;
+      }
+
       try {
-        await apiClient.delete(`/orders/${id}`);
-        showMessage("✅ Order deleted successfully!", "success");
+        await apiClient.delete(`/orders/${id}`, { data: { reason: reason.trim() } });
+        showMessage("✅ Order voided successfully!", "success");
         await fetchOrders();
       } catch (error) {
         const errMsg = getErrorMessage(error) || "Order delete failed. Please try again.";

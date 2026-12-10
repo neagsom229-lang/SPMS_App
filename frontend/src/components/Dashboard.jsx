@@ -205,8 +205,10 @@ const buildMonthlySeries = (revenueByMonth = []) => {
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, tenant } = useAuth();
   const canSeeSalesMix = isAdminRole(user);
+  const storeName = tenant?.name || user?.tenant?.name || user?.storeName || 'SPMS Store';
+  const storeSlug = tenant?.subdomain || user?.tenant?.subdomain || DEFAULT_STORE_SLUG;
   const [currentTime, setCurrentTime] = useState(new Date());
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
 
@@ -336,16 +338,28 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShowWelcomeModal(true), 600);
+    const timer = setTimeout(() => {
+      try {
+        if (sessionStorage.getItem('spms_welcome_dismissed')) return;
+        sessionStorage.setItem('spms_welcome_dismissed', '1');
+      } catch { /* storage unavailable: show the welcome modal anyway */ }
+      setShowWelcomeModal(true);
+    }, 600);
     return () => clearTimeout(timer);
   }, []);
 
-  const refreshData = useCallback(() => {
-    statsQuery.refetch();
-    ordersQuery.refetch();
-    analyticsQuery.refetch();
-    if (canSeeSalesMix) salesMixQuery.refetch();
-    toast.success('Dashboard refreshed successfully');
+  const refreshData = useCallback(async () => {
+    try {
+      await Promise.all([
+        statsQuery.refetch(),
+        ordersQuery.refetch(),
+        analyticsQuery.refetch(),
+        ...(canSeeSalesMix ? [salesMixQuery.refetch()] : []),
+      ]);
+      toast.success('Dashboard refreshed successfully');
+    } catch {
+      toast.error('Failed to refresh dashboard data');
+    }
   }, [statsQuery, ordersQuery, analyticsQuery, salesMixQuery, canSeeSalesMix]);
 
   return (
@@ -361,7 +375,7 @@ const Dashboard = () => {
       <div className="flex items-center justify-between pb-6 mb-6 border-b border-slate-800/80">
         <div className="flex items-center space-x-3">
           <div className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-xs font-mono tracking-widest uppercase text-cyan-400 font-bold">TechFlow Control Center</span>
+          <span className="text-xs font-mono tracking-widest uppercase text-cyan-400 font-bold">{storeName} Control Center</span>
           <span className="text-xs text-slate-500 font-mono hidden sm:inline">• {currentTime.toLocaleTimeString()}</span>
         </div>
 
@@ -376,7 +390,7 @@ const Dashboard = () => {
           </button>
 
           <button
-            onClick={() => navigate(`/shop/${DEFAULT_STORE_SLUG}`)}
+            onClick={() => navigate(`/shop/${storeSlug}`)}
             className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-indigo-600 text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider hover:opacity-90 transition shadow-[0_0_20px_rgba(6,182,212,0.4)] flex items-center space-x-2"
           >
             <Sparkles className="w-4 h-4 fill-current" />
@@ -637,7 +651,7 @@ const Dashboard = () => {
             <div className="w-16 h-16 bg-cyan-500/10 border border-cyan-500/30 rounded-2xl flex items-center justify-center mx-auto mb-4 text-cyan-400">
               <Rocket className="w-8 h-8 animate-bounce" />
             </div>
-            <h3 className="text-xl font-black text-white mb-2">TechFlow Dashboard Ready!</h3>
+            <h3 className="text-xl font-black text-white mb-2">Welcome to {storeName}!</h3>
             <p className="text-xs text-slate-400 mb-6 leading-relaxed">
               {stats.totalProducts} products tracked, {stats.totalOrders} completed orders, {stats.lowStockItems} low-stock alerts.
             </p>

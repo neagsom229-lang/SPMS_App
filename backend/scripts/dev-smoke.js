@@ -23,8 +23,10 @@ const BACKEND = path.join(__dirname, '..');
 const FRONTEND = path.join(ROOT, 'frontend');
 const COMPOSE_FILE = path.join(ROOT, 'docker-compose.test.yml');
 
-const BACKEND_PORT = 5000;
-const FRONTEND_PORT = 5173;
+// Defaults match the documented clean-environment run. Overrides let the
+// smoke run alongside other local dev servers without touching their ports.
+const BACKEND_PORT = Number(process.env.DEV_SMOKE_BACKEND_PORT || 5000);
+const FRONTEND_PORT = Number(process.env.DEV_SMOKE_FRONTEND_PORT || 5173);
 const API_ORIGIN = `http://127.0.0.1:${BACKEND_PORT}`;
 const API = `${API_ORIGIN}/api`;
 const WEB = `http://127.0.0.1:${FRONTEND_PORT}`;
@@ -179,7 +181,7 @@ function startServers() {
   const frontend = spawn(process.execPath, [viteJs, '--host', '127.0.0.1', '--port', String(FRONTEND_PORT), '--strictPort'], {
     cwd: FRONTEND,
     stdio: 'pipe',
-    env: { ...envBase, VITE_API_URL: API },
+    env: { ...envBase, VITE_API_URL: API, VITE_PROXY_TARGET: API },
   });
   frontend.stdout.on('data', d => process.stdout.write(`[frontend] ${d}`));
   frontend.stderr.on('data', d => process.stderr.write(`[frontend] ${d}`));
@@ -208,6 +210,15 @@ function attachCollectors(page, failures, routeLabel) {
   });
   page.on('pageerror', err => {
     failures.push({ route: routeLabel, kind: 'pageerror', detail: String(err && err.message || err) });
+  });
+  // A console "Failed to load resource" does not name the URL. Log the exact
+  // failed request so an external/network failure can be distinguished from
+  // an application defect without weakening the assertions above.
+  page.on('requestfailed', req => {
+    const url = req.url();
+    if (url.endsWith('/favicon.ico') || url.includes('.map')) return;
+    const reason = (req.failure() || {}).errorText || 'unknown';
+    console.log(`dev-smoke: [requestfailed] ${reason} ${url}`);
   });
   page.on('response', res => {
     const status = res.status();

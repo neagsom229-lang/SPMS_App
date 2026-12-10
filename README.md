@@ -50,6 +50,20 @@ to the historical Docker dev container `spms_dev` on `127.0.0.1:15433`. The test
 database (`spms_test`, port 15432) is always the Docker container from
 `docker-compose.test.yml`; it is separate from both dev modes.
 
+## API reference and observability
+
+- `GET /api-docs.json` — OpenAPI 3 document generated from the backend's
+  mounted route inventory (the same list the contract test uses).
+- `GET /api-docs` — dependency-free HTML viewer with endpoint filtering.
+  Set `API_DOCS_SERVER_URL` if the documented server URL differs from
+  `http://localhost:5000`.
+- Every response carries `X-Request-Id` (a caller-supplied `X-Request-Id` is
+  echoed, otherwise a UUID is generated) and `X-Response-Time`. 404 and error
+  bodies include `requestId`, and error logs use the same ID, so one value
+  traces a request from client to server log.
+- Web fonts and analytics load only on real production hosts; local dev and
+  loopback e2e runs make no third-party requests.
+
 ## Environment variables
 
 Copy the templates in `backend/` and `frontend/`; production secrets belong in
@@ -65,9 +79,15 @@ the host's secret store, never in a committed file.
 | `JWT_SECRET` | backend | generate a random value; rotating it signs users out |
 | `CORS_ORIGINS`, `FRONTEND_URL` | backend | comma-separated / single frontend origin |
 | `DB_SSL_CA` | backend | optional PEM text or path for a private CA; verification stays on |
-| `VITE_API_URL` | frontend | backend API base, e.g. `http://127.0.0.1:5000/api` |
+| `VITE_API_URL` | frontend | backend API base for production builds, e.g. `https://api.example.com/api`; dev uses the same-origin `/api` proxy |
+| `VITE_PROXY_TARGET` | frontend dev | where the Vite `/api` proxy connects; defaults to `http://localhost:5000` |
+| `VITE_GA_ID` | frontend | optional analytics measurement ID; only loaded on production hosts |
+| `API_DOCS_SERVER_URL` | backend | server URL advertised in `/api-docs.json` |
 | `VITE_SENTRY_DSN` | frontend | optional error reporting |
 | `BAKONG_ACCOUNT_ID`, `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | backend | Bakong KHQR merchant settings |
+| `INFOBIP_API_KEY`, `INFOBIP_BASE_URL` | backend | Infobip SMS provider (phone verification / login OTP); base URL is the portal value without `https://` |
+| `INFOBIP_SENDER` | backend | optional Infobip sender ID; empty means the account default sender |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | backend | fallback SMS provider, used only when Infobip is not configured |
 
 Stripe / SMTP entries are placeholders — current subscription payment is
 **Bakong KHQR with manual admin confirmation**: a QR is generated and a super
