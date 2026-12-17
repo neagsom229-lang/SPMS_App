@@ -1,8 +1,8 @@
 // playwright.config.js
 //
-// One golden-path test, chromium only, against a real backend on the test DB
-// and a production build of the frontend. The webServer command runs the e2e
-// setup (test DB + demo seed + frontend build) and then both servers.
+// Chromium only, against a real backend on the test DB and a production build
+// of the frontend. The webServer command runs the e2e setup (test DB + demo
+// seed + frontend build) and then both servers.
 const { defineConfig, devices } = require('@playwright/test');
 const { WEB: DEFAULT_WEB } = require('./backend/scripts/e2e-ports');
 
