@@ -34,6 +34,18 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Console logs and Sentry breadcrumbs can capture the whole error object.
+    // Drop credentials and request bodies so a password or JWT never leaves
+    // the browser through a log.
+    if (error.config) {
+      if (error.config.headers) {
+        delete error.config.headers.Authorization;
+        delete error.config.headers.authorization;
+        delete error.config.headers['x-tenant-id'];
+        delete error.config.headers['x-tenant-subdomain'];
+      }
+      delete error.config.data;
+    }
     const status = error.response?.status;
     const requestUrl = error.config?.url || '';
     const currentPath = window.location.pathname;

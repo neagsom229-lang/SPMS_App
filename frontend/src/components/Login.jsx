@@ -74,7 +74,7 @@ const Login = () => {
       }
       // Failures already surface as toasts from loginWithGoogle.
     } catch (error) {
-      console.error('Google sign-in error:', error);
+      console.error('Google sign-in error:', error.response?.status, error.message);
       toast.error('Network error. Please try again.');
     } finally {
       setLoading(false);
@@ -182,7 +182,7 @@ const Login = () => {
         toast.error(result.error || 'Login failed');
       }
     } catch (error) {
-      console.error('Login error:', error);
+      console.error('Login error:', error.response?.status, error.message);
       toast.error('Network error. Please try again.');
     } finally {
       setLoading(false);

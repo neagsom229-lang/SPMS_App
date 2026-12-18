@@ -509,7 +509,7 @@ const Profile = () => {
       setShowPasswordForm(false);
       showMessage('✅ Password changed successfully!', 'success');
     } catch (error) {
-      console.error('Error changing password:', error);
+      console.error('Error changing password:', error.response?.status, error.message);
       showMessage(`❌ ${error.response?.data?.error || 'Failed to change password'}`, 'error');
     } finally {
       setLoading(false);

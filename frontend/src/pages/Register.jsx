@@ -159,7 +159,7 @@ const Register = () => {
       }
       
     } catch (error) {
-      console.error('Registration error:', error);
+      console.error('Registration error:', error.response?.status, error.message);
       toast.error(error.message || 'Registration failed. Please try again.');
     } finally {
       setLoading(false);
