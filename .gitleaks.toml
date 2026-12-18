@@ -28,4 +28,9 @@ regexes = [
   '''postgres(?:ql)?://postgres:postgres@localhost:5543[23]/''',
   '''test-secret''',
   '''test_jwt_secret''',
+  # Migration ledger rows: the second value is the sha256 of a migration file,
+  # not a credential. Matched against the whole line so only this exact shape
+  # is exempt (a real key on any other line is still reported).
+  '''INSERT INTO public\.schema_migrations \(filename, checksum\) VALUES \('[^']+', '[0-9a-f]{64}'\)''',
 ]
+regexTarget = "line"

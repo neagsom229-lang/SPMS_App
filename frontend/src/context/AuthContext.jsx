@@ -22,6 +22,41 @@ export const AuthProvider = ({ children }) => {
   const [isLocked, setIsLocked] = useState(false);
   const [lockRemaining, setLockRemaining] = useState(0);
 
+  // ===== RESTORE & COUNT DOWN THE CLIENT-SIDE LOGIN LOCKOUT =====
+  // UX guard only; the server rate limiter is the real control. Without this,
+  // a reload silently cleared the lock while loginLockUntil still said locked.
+  useEffect(() => {
+    const lockUntil = Number(localStorage.getItem('loginLockUntil') || 0);
+    const storedAttempts = Number(localStorage.getItem('loginAttempts') || 0);
+    if (storedAttempts > 0) setLoginAttempts(storedAttempts);
+    if (lockUntil > Date.now()) {
+      setIsLocked(true);
+      setLockRemaining(lockUntil - Date.now());
+    } else if (lockUntil) {
+      localStorage.removeItem('loginLockUntil');
+      localStorage.removeItem('loginAttempts');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLocked) return undefined;
+    const tick = () => {
+      const lockUntil = Number(localStorage.getItem('loginLockUntil') || 0);
+      const remaining = lockUntil - Date.now();
+      if (remaining > 0) {
+        setLockRemaining(remaining);
+      } else {
+        setIsLocked(false);
+        setLockRemaining(0);
+        setLoginAttempts(0);
+        localStorage.removeItem('loginAttempts');
+        localStorage.removeItem('loginLockUntil');
+      }
+    };
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [isLocked]);
+
   // ===== LOAD USER FROM LOCAL STORAGE =====
   useEffect(() => {
     const loadUser = async () => {
@@ -75,7 +110,7 @@ export const AuthProvider = ({ children }) => {
           }
         }
       } catch (error) {
-        console.error('Error loading user:', error);
+        console.error('Error loading user:', error.response?.status, error.message);
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         localStorage.removeItem('tenant');
@@ -127,7 +162,7 @@ export const AuthProvider = ({ children }) => {
       return { success: true, user: userData, tenant: tenantData };
       
     } catch (error) {
-      console.error('❌ Registration error:', error);
+      console.error('❌ Registration error:', error.response?.status, error.message);
       
       const errorMessage = error.response?.data?.error || error.response?.data?.details || error.message || 'Registration failed';
       toast.error(`❌ ${errorMessage}`);
@@ -199,7 +234,7 @@ export const AuthProvider = ({ children }) => {
       return { success: true, user: userData };
       
     } catch (error) {
-      console.error('❌ Login error:', error);
+      console.error('❌ Login error:', error.response?.status, error.message);
       
       if (error.isTimeout || error.message?.includes('timeout')) {
         toast.error('⏱️ Server is waking up. Please wait a moment and try again.');
@@ -269,7 +304,7 @@ export const AuthProvider = ({ children }) => {
       toast.success(`👋 Welcome back, ${userData.fullname || userData.username}!`);
       return { success: true, user: userData };
     } catch (error) {
-      console.error('❌ Google login error:', error);
+      console.error('❌ Google login error:', error.response?.status, error.message);
       const errorMessage =
         error.response?.data?.message ||
         error.response?.data?.error ||

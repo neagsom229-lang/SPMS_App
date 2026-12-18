@@ -120,10 +120,10 @@ router.post('/bakong/create-qr', authenticate, requireTenant, async (req, res) =
     const qrImage = await QRCode.toDataURL(qrString);
 
     await db.query(
-      `INSERT INTO khqr_sessions (tenant_id, user_id, plan, period_months, amount, currency, md5, qr_string, status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING', $9)
+      `INSERT INTO khqr_sessions (tenant_id, user_id, plan, period_months, amount, currency, md5, qr_string, order_id, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING', $10)
        ON CONFLICT DO NOTHING`,
-      [req.tenantId, req.user.userId, storedPlan, months, expectedAmount, normCurr, md5, qrString, expiresAt]
+      [req.tenantId, req.user.userId, storedPlan, months, expectedAmount, normCurr, md5, qrString, orderId, expiresAt]
     );
 
     res.json({
